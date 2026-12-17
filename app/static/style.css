@@ -809,3 +809,157 @@ select:focus-visible {
     flex-direction: column;
   }
 }
+
+/* =====================================
+   GAMEHUB — GAME ANIMATIONS
+===================================== */
+
+/* Плавное появление игрового экрана */
+.game-wrap {
+  animation: gameEnter .45s ease-out both;
+}
+
+@keyframes gameEnter {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Пульсация игрового поля */
+.target-area {
+  animation: arenaGlow 3s ease-in-out infinite alternate;
+}
+
+@keyframes arenaGlow {
+  from {
+    box-shadow: inset 0 0 25px #0008, 0 0 5px #397bff22;
+  }
+  to {
+    box-shadow: inset 0 0 35px #0008, 0 0 18px #00eaff44;
+  }
+}
+
+/* Появление и перемещение цели */
+.target {
+  transition:
+    left .18s ease,
+    top .18s ease,
+    transform .15s ease,
+    filter .15s ease;
+}
+
+.target:hover {
+  transform: scale(1.12);
+  filter: brightness(1.25);
+}
+
+.target:active {
+  transform: scale(.78);
+}
+
+/* Карточки памяти — эффект переворота */
+.memory-card {
+  transform-style: preserve-3d;
+  transition:
+    transform .28s ease,
+    background .25s ease,
+    border-color .25s ease,
+    box-shadow .25s ease;
+}
+
+.memory-card.open {
+  transform: rotateY(180deg) scale(1.04);
+  box-shadow: 0 0 20px #00eaff66;
+}
+
+.memory-card:disabled {
+  transform: scale(.97);
+  box-shadow: 0 0 18px #22e6a066;
+}
+
+/* Кнопки */
+.action,
+.button,
+.choice {
+  transition:
+    transform .16s ease,
+    filter .16s ease,
+    box-shadow .16s ease;
+}
+
+.action:hover,
+.button:hover,
+.choice:hover {
+  filter: brightness(1.16);
+  box-shadow: 0 0 20px #397bff66;
+}
+
+.action:active,
+.button:active,
+.choice:active {
+  transform: scale(.94);
+}
+
+/* Появление результата и сообщений */
+#msg,
+#score,
+#time,
+#tries {
+  animation: feedbackIn .25s ease-out;
+}
+
+@keyframes feedbackIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Эффект увеличения результата */
+.big {
+  animation: resultPop .4s cubic-bezier(.18,.89,.32,1.4);
+}
+
+@keyframes resultPop {
+  0% {
+    opacity: 0;
+    transform: scale(.65);
+  }
+  70% {
+    transform: scale(1.12);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* Подсветка игрового счёта */
+#score {
+  text-shadow: 0 0 12px #ffc24777;
+}
+
+/* Уважение к настройкам уменьшения анимации */
+@media (prefers-reduced-motion: reduce) {
+  .game-wrap,
+  .target-area,
+  .target,
+  .memory-card,
+  .big,
+  #msg,
+  #score,
+  #time,
+  #tries {
+    animation: none !important;
+    transition: none !important;
+  }
+}
