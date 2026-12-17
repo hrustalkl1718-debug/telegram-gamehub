@@ -572,7 +572,7 @@ async def lifespan(app: FastAPI):
         await bot.set_webhook(
             url=f"{PUBLIC_URL}/webhook/{WEBHOOK_SECRET}",
             secret_token=WEBHOOK_SECRET,
-            drop_pending_updates=True,
+            drop_pending_updates=False,
         )
 
         log.info("Telegram webhook configured")
