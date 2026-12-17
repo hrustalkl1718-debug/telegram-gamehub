@@ -756,6 +756,7 @@ async def config():
         "donate_enabled": bool(DONATE_URL),
         "donate_url": DONATE_URL,
         "bot_username": BOT_USERNAME,
+        "public_url": PUBLIC_URL,
     }
 
 
