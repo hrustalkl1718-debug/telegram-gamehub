@@ -292,9 +292,7 @@ async def lifespan(app: FastAPI):
         scheduler.shutdown(wait=False)
 
     if bot:
-        await bot.delete_webhook()
         await bot.session.close()
-
 
 app = FastAPI(title="Telegram GameHub", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
