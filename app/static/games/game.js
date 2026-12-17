@@ -24,8 +24,30 @@ const names = {
   }
 };
 
-document.getElementById('title').textContent =
-  names[lang][id] || 'GameHub';
+const title = names[lang][id] || 'GameHub';
+document.getElementById('title').textContent = title;
+
+const words = lang === 'ru'
+  ? {
+      share: '📤 Поделиться игрой',
+      shareResult: '🏆 Поделиться результатом',
+      invite: '🎮 Играй в GameHub!',
+      result: 'Мой результат',
+      early: 'Фальстарт',
+      won: 'Победа!',
+      moves: 'Ходов',
+      score: 'Очки'
+    }
+  : {
+      share: '📤 Share game',
+      shareResult: '🏆 Share result',
+      invite: '🎮 Play GameHub!',
+      result: 'My result',
+      early: 'Too early!',
+      won: 'You won!',
+      moves: 'Moves',
+      score: 'Score'
+    };
 
 const tg = window.Telegram?.WebApp;
 tg?.ready();
@@ -34,12 +56,38 @@ tg?.expand();
 fetch('/api/event', {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({
-    event: 'launch',
-    game_id: id,
-    lang
-  })
+  body: JSON.stringify({ event: 'launch', game_id: id, lang })
 }).catch(() => {});
+
+// Ссылка на игру
+function gameUrl() {
+  return location.href;
+}
+
+// Отправка через Telegram
+function shareTelegram(message) {
+  const url = `https://t.me/share/url?url=${encodeURIComponent(gameUrl())}&text=${encodeURIComponent(message)}`;
+
+  if (tg?.openTelegramLink) {
+    tg.openTelegramLink(url);
+  } else {
+    window.open(url, '_blank');
+  }
+}
+
+// Кнопка поделиться игрой
+function addShareButton() {
+  game.append(btn(words.share, () => {
+    shareTelegram(`${words.invite} ${title}`);
+  }));
+}
+
+// Поделиться результатом
+function addResultButton(result) {
+  game.append(btn(words.shareResult, () => {
+    shareTelegram(`${words.result}: ${title} — ${result}. ${words.invite}`);
+  }));
+}
 
 const btn = (label, fn) => {
   const b = document.createElement('button');
@@ -49,15 +97,39 @@ const btn = (label, fn) => {
   return b;
 };
 
+// Очистка таймеров при перезапуске
+let timers = [];
+
+function later(fn, ms) {
+  const timer = setTimeout(fn, ms);
+  timers.push(timer);
+  return timer;
+}
+
+function every(fn, ms) {
+  const timer = setInterval(fn, ms);
+  timers.push(timer);
+  return timer;
+}
+
+function clearGameTimers() {
+  timers.forEach(timer => {
+    clearTimeout(timer);
+    clearInterval(timer);
+  });
+  timers = [];
+}
+
 // ИГРА: РЕАКЦИЯ
 function reaction() {
+  clearGameTimers();
+
   game.innerHTML = `
     <p>${T.tap}</p>
     <div class="big" id="status">⚡</div>
     <p id="msg" class="muted"></p>
   `;
 
-  let timer = null;
   let started = 0;
   let green = false;
   let finished = false;
@@ -66,8 +138,7 @@ function reaction() {
   const msg = game.querySelector('#msg');
 
   function reset() {
-    clearTimeout(timer);
-
+    clearGameTimers();
     green = false;
     finished = false;
 
@@ -75,10 +146,10 @@ function reaction() {
     area.style.color = '';
     msg.textContent = T.wait;
 
-    timer = setTimeout(() => {
+    later(() => {
+      if (finished) return;
       green = true;
       started = performance.now();
-
       area.textContent = '🟢';
       area.style.color = '#27c77a';
     }, 1200 + Math.random() * 3000);
@@ -88,33 +159,34 @@ function reaction() {
     if (finished) return;
 
     if (!green) {
-      clearTimeout(timer);
       finished = true;
-
+      clearGameTimers();
       area.textContent = '❌';
       msg.textContent = T.early;
-
       return;
     }
 
     const ms = Math.round(performance.now() - started);
-
     green = false;
     finished = true;
 
     area.textContent = '🏁';
     msg.textContent = `${T.result}: ${ms} ${T.ms}`;
+    addResultButton(`${ms} ${T.ms}`);
   };
 
   game.append(btn(T.again, reset));
-
+  addShareButton();
   reset();
 }
 
 // ИГРА: УГАДАЙ ЧИСЛО
 function guess() {
+  clearGameTimers();
+
   let n = Math.floor(Math.random() * 100) + 1;
   let tries = 0;
+  let finished = false;
 
   game.innerHTML = `
     <p>${T.guess}</p>
@@ -127,18 +199,22 @@ function guess() {
   const input = game.querySelector('#n');
 
   game.append(btn(T.enter, () => {
-    const v = Number(input.value);
+    if (finished) return;
 
+    const v = Number(input.value);
     if (!v || v < 1 || v > 100) return;
 
     tries++;
-
     const m = game.querySelector('#msg');
 
     if (v === n) {
+      finished = true;
       m.textContent = T.win + ' 🎉';
+
       game.querySelector('#tries').textContent =
         `${T.moves}: ${tries}`;
+
+      addResultButton(`${words.moves}: ${tries}`);
     } else {
       m.textContent = v < n ? T.higher : T.lower;
     }
@@ -147,10 +223,13 @@ function guess() {
   }));
 
   game.append(btn(T.again, guess));
+  addShareButton();
 }
 
 // ИГРА: ПАМЯТЬ
 function memory() {
+  clearGameTimers();
+
   const symbols = [
     '🍎', '🚀', '🐱', '⭐',
     '🎲', '🍀', '⚽', '🌈'
@@ -162,6 +241,7 @@ function memory() {
   let open = [];
   let matched = 0;
   let moves = 0;
+  let finished = false;
 
   game.innerHTML = `
     <p>${T.find}</p>
@@ -173,12 +253,12 @@ function memory() {
 
   deck.forEach(s => {
     const b = document.createElement('button');
-
     b.className = 'memory-card';
     b.textContent = '?';
 
     b.onclick = () => {
       if (
+        finished ||
         b.classList.contains('open') ||
         b.disabled ||
         open.length === 2
@@ -186,7 +266,6 @@ function memory() {
 
       b.textContent = s;
       b.classList.add('open');
-
       open.push({ b, s });
 
       if (open.length === 2) {
@@ -201,16 +280,20 @@ function memory() {
           open = [];
 
           if (matched === deck.length) {
+            finished = true;
             game.querySelector('#moves').textContent +=
               ` — ${T.done} 🎉`;
+
+            addResultButton(`${words.moves}: ${moves}`);
           }
         } else {
-          setTimeout(() => {
-            open.forEach(x => {
+          const pair = [...open];
+
+          later(() => {
+            pair.forEach(x => {
               x.b.textContent = '?';
               x.b.classList.remove('open');
             });
-
             open = [];
           }, 650);
         }
@@ -221,10 +304,13 @@ function memory() {
   });
 
   game.append(btn(T.again, memory));
+  addShareButton();
 }
 
 // ИГРА: ПОЙМАЙ ЦЕЛЬ
 function target() {
+  clearGameTimers();
+
   game.innerHTML = `
     <p>${T.target}</p>
     <div class="target-area"></div>
@@ -241,8 +327,12 @@ function target() {
   function move() {
     if (!active) return;
 
-    const t = area.querySelector('button') ||
-      document.createElement('button');
+    let t = area.querySelector('button');
+
+    if (!t) {
+      t = document.createElement('button');
+      area.append(t);
+    }
 
     t.className = 'target';
     t.textContent = '🎯';
@@ -255,41 +345,48 @@ function target() {
       if (!active) return;
 
       score++;
-
       game.querySelector('#score').textContent =
         `${T.score}: ${score}`;
 
       move();
     };
+  }
 
-    if (!t.parentNode) area.append(t);
+  function finish() {
+    if (!active) return;
+
+    active = false;
+    clearGameTimers();
+
+    area.innerHTML =
+      `<h2>${T.done}</h2><p>${T.score}: ${score}</p>`;
+
+    addResultButton(`${words.score}: ${score}`);
   }
 
   move();
 
-  const interval = setInterval(() => {
+  every(() => {
     left--;
 
     game.querySelector('#time').textContent =
       `${T.time}: ${left}`;
 
-    if (left <= 0) {
-      active = false;
-      clearInterval(interval);
-
-      area.innerHTML =
-        `<h2>${T.done}</h2><p>${T.score}: ${score}</p>`;
-    }
+    if (left <= 0) finish();
   }, 1000);
 
   game.append(btn(T.again, target));
+  addShareButton();
 }
 
 // ИГРА: МАТЕМАТИЧЕСКИЙ СПРИНТ
 function math() {
+  clearGameTimers();
+
   let score = 0;
   let left = 30;
   let a, b;
+  let finished = false;
 
   game.innerHTML = `
     <p>${T.math}</p>
@@ -314,7 +411,7 @@ function math() {
   }
 
   function check() {
-    if (left <= 0 || input.value.trim() === '') return;
+    if (finished || left <= 0 || input.value.trim() === '') return;
 
     if (Number(input.value) === a + b) {
       score++;
@@ -329,6 +426,22 @@ function math() {
     next();
   }
 
+  function finish() {
+    if (finished) return;
+
+    finished = true;
+    clearGameTimers();
+
+    game.innerHTML = `
+      <h2>${T.done}</h2>
+      <div class="big">${score}</div>
+    `;
+
+    addResultButton(`${words.score}: ${score}`);
+    game.append(btn(T.again, math));
+    addShareButton();
+  }
+
   game.append(btn(T.enter, check));
 
   input.addEventListener('keydown', e => {
@@ -337,23 +450,17 @@ function math() {
 
   next();
 
-  const interval = setInterval(() => {
+  every(() => {
     left--;
 
     game.querySelector('#time').textContent =
       `${T.time}: ${left}`;
 
-    if (left <= 0) {
-      clearInterval(interval);
-
-      game.innerHTML = `
-        <h2>${T.done}</h2>
-        <div class="big">${score}</div>
-      `;
-    }
+    if (left <= 0) finish();
   }, 1000);
 
   game.append(btn(T.again, math));
+  addShareButton();
 }
 
 ({ reaction, guess, memory, target, math }[id] || reaction)();
