@@ -1,0 +1,132 @@
+{
+  "ru": {
+    "game_posts": [
+      {
+        "title": "Игра дня: Реакция",
+        "body": "Проверь скорость реакции. Нажми на цель как можно быстрее и попробуй улучшить результат!"
+      },
+      {
+        "title": "Игра дня: Угадай число",
+        "body": "Сможешь найти загаданное число за минимальное количество попыток?"
+      },
+      {
+        "title": "Игра дня: Память",
+        "body": "Запоминай расположение карточек и находи пары. Сколько ходов тебе понадобится?"
+      }
+    ],
+    "riddles": [
+      {
+        "question": "Что становится больше, если его перевернуть вверх ногами?",
+        "options": [
+          "Число 6",
+          "Число 8",
+          "Число 3"
+        ],
+        "correct": 0
+      },
+      {
+        "question": "У чего есть клавиши, но нет замков?",
+        "options": [
+          "У пианино",
+          "У двери",
+          "У велосипеда"
+        ],
+        "correct": 0
+      },
+      {
+        "question": "Что можно увидеть с закрытыми глазами?",
+        "options": [
+          "Сон",
+          "Экран",
+          "Облако"
+        ],
+        "correct": 0
+      }
+    ],
+    "polls": [
+      {
+        "question": "Какой жанр добавить следующим?",
+        "options": [
+          "Головоломки",
+          "Аркады",
+          "Игры на память",
+          "На реакцию"
+        ]
+      },
+      {
+        "question": "Какой формат вам интереснее?",
+        "options": [
+          "Короткие игры на 1 минуту",
+          "Задачи на логику",
+          "Соревнования на рекорд",
+          "Викторины"
+        ]
+      }
+    ]
+  },
+  "en": {
+    "game_posts": [
+      {
+        "title": "Game of the day: Reaction",
+        "body": "Test your reflexes. Tap the target as quickly as you can and try to beat your score!"
+      },
+      {
+        "title": "Game of the day: Guess the number",
+        "body": "Can you find the hidden number in as few attempts as possible?"
+      },
+      {
+        "title": "Game of the day: Memory",
+        "body": "Remember the card positions and find matching pairs. How many moves will you need?"
+      }
+    ],
+    "riddles": [
+      {
+        "question": "Which number becomes bigger when turned upside down?",
+        "options": [
+          "6",
+          "8",
+          "3"
+        ],
+        "correct": 0
+      },
+      {
+        "question": "What has keys but no locks?",
+        "options": [
+          "A piano",
+          "A door",
+          "A bicycle"
+        ],
+        "correct": 0
+      },
+      {
+        "question": "What can you see with your eyes closed?",
+        "options": [
+          "A dream",
+          "A screen",
+          "A cloud"
+        ],
+        "correct": 0
+      }
+    ],
+    "polls": [
+      {
+        "question": "Which game genre should we add next?",
+        "options": [
+          "Puzzles",
+          "Arcade",
+          "Memory games",
+          "Reaction games"
+        ]
+      },
+      {
+        "question": "What kind of content do you prefer?",
+        "options": [
+          "One-minute games",
+          "Logic challenges",
+          "High-score challenges",
+          "Quizzes"
+        ]
+      }
+    ]
+  }
+}

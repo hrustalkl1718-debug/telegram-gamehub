@@ -1,0 +1,326 @@
+import asyncio
+import json
+import logging
+import os
+import random
+from contextlib import asynccontextmanager
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import aiosqlite
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from apscheduler.triggers.cron import CronTrigger
+from aiogram import Bot, Dispatcher, F
+from aiogram.filters import CommandStart, Command
+from aiogram.types import (
+    Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton,
+    WebAppInfo, ReplyKeyboardMarkup, KeyboardButton
+)
+from dotenv import load_dotenv
+from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+load_dotenv()
+logging.basicConfig(level=logging.INFO)
+log = logging.getLogger("gamehub")
+
+ROOT = Path(__file__).resolve().parent
+STATIC = ROOT / "static"
+DATA_DIR = Path(os.getenv("DATA_DIR", "data"))
+DATA_DIR.mkdir(exist_ok=True)
+DB_PATH = DATA_DIR / "gamehub.sqlite3"
+
+BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
+BOT_USERNAME = os.getenv("BOT_USERNAME", "").strip().lstrip("@")
+PUBLIC_URL = os.getenv("PUBLIC_URL", "").strip().rstrip("/")
+CHANNEL_ID = os.getenv("CHANNEL_ID", "").strip()
+TIMEZONE = os.getenv("TIMEZONE", "Asia/Yekaterinburg")
+DONATE_URL = os.getenv("DONATE_URL", "").strip()
+DONATE_LABEL_RU = os.getenv("DONATE_LABEL_RU", "Поддержать проект")
+DONATE_LABEL_EN = os.getenv("DONATE_LABEL_EN", "Support the project")
+ADMIN_IDS = {int(x.strip()) for x in os.getenv("ADMIN_IDS", "").split(",") if x.strip().isdigit()}
+
+bot = Bot(BOT_TOKEN) if BOT_TOKEN and not BOT_TOKEN.startswith("PASTE_") else None
+dp = Dispatcher() if bot else None
+scheduler = AsyncIOScheduler(timezone=ZoneInfo(TIMEZONE))
+poll_counters = {"game": 0, "riddle": 0, "poll": 0}
+
+
+async def init_db():
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("""CREATE TABLE IF NOT EXISTS users (
+            user_id INTEGER PRIMARY KEY, language TEXT NOT NULL DEFAULT 'ru',
+            created_at TEXT NOT NULL, last_seen TEXT NOT NULL
+        )""")
+        await db.execute("""CREATE TABLE IF NOT EXISTS events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER,
+            event TEXT NOT NULL, game_id TEXT, language TEXT,
+            created_at TEXT NOT NULL
+        )""")
+        await db.commit()
+
+
+async def save_user(user_id: int, language: str = "ru"):
+    now = datetime.now().isoformat(timespec="seconds")
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("""INSERT INTO users(user_id, language, created_at, last_seen)
+            VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET last_seen=excluded.last_seen""",
+            (user_id, language, now, now))
+        await db.commit()
+
+
+async def set_language(user_id: int, language: str):
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("UPDATE users SET language=?, last_seen=? WHERE user_id=?",
+                         (language, datetime.now().isoformat(timespec="seconds"), user_id))
+        await db.commit()
+
+
+async def get_language(user_id: int) -> str:
+    async with aiosqlite.connect(DB_PATH) as db:
+        cur = await db.execute("SELECT language FROM users WHERE user_id=?", (user_id,))
+        row = await cur.fetchone()
+        return row[0] if row else "ru"
+
+
+def tr(lang: str, key: str) -> str:
+    data = {
+        "ru": {
+            "welcome": "Добро пожаловать в GameHub! Здесь собраны простые игры, загадки и челленджи.",
+            "games": "🎮 Играть",
+            "language": "🌐 Язык",
+            "support": "❤️ Поддержать проект",
+            "choose": "Выберите язык:",
+            "catalog": "Выберите игру:",
+            "support_text": "Спасибо, что поддерживаете проект! Поддержка добровольная и помогает выпускать новые игры.",
+            "no_donate": "Способы поддержки скоро появятся. Пока можно помочь проекту, играя и делясь каналом.",
+            "open": "Открыть каталог игр",
+            "stats": "Пользователи: {users}\\nЗапуски игр: {launches}",
+        },
+        "en": {
+            "welcome": "Welcome to GameHub! Discover simple games, riddles and challenges.",
+            "games": "🎮 Play",
+            "language": "🌐 Language",
+            "support": "❤️ Support the project",
+            "choose": "Choose your language:",
+            "catalog": "Choose a game:",
+            "support_text": "Thanks for supporting the project! Your support helps us create more games.",
+            "no_donate": "Support options will be available soon. For now, play and share the channel.",
+            "open": "Open game catalogue",
+            "stats": "Users: {users}\\nGame launches: {launches}",
+        }
+    }
+    return data.get(lang, data["ru"]).get(key, key)
+
+
+def main_keyboard(lang: str):
+    return ReplyKeyboardMarkup(
+        keyboard=[
+            [KeyboardButton(text=tr(lang, "games"), web_app=WebAppInfo(url=f"{PUBLIC_URL}/games?lang={lang}"))],
+            [KeyboardButton(text=tr(lang, "language")), KeyboardButton(text=tr(lang, "support"))],
+        ], resize_keyboard=True
+    )
+
+
+def games_inline(lang: str):
+    names = {
+        "ru": [("⚡ Реакция", "reaction"), ("🔢 Угадай число", "guess"), ("🧠 Память", "memory"),
+               ("🎯 Поймай цель", "target"), ("➕ Математический спринт", "math")],
+        "en": [("⚡ Reaction", "reaction"), ("🔢 Guess the number", "guess"), ("🧠 Memory", "memory"),
+               ("🎯 Catch the target", "target"), ("➕ Math sprint", "math")]
+    }
+    rows = []
+    for label, game_id in names[lang]:
+        url = f"{PUBLIC_URL}/games/game.html?id={game_id}&lang={lang}"
+        rows.append([InlineKeyboardButton(text=label, web_app=WebAppInfo(url=url))])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+if dp:
+    @dp.message(CommandStart())
+    async def start(message: Message):
+        lang = "ru"
+        await save_user(message.from_user.id, lang)
+        await message.answer(tr(lang, "welcome"), reply_markup=main_keyboard(lang))
+        await message.answer(tr(lang, "catalog"), reply_markup=games_inline(lang))
+
+    @dp.message(Command("stats"))
+    async def stats(message: Message):
+        if message.from_user.id not in ADMIN_IDS:
+            return
+        async with aiosqlite.connect(DB_PATH) as db:
+            cur = await db.execute("SELECT COUNT(*) FROM users")
+            users = (await cur.fetchone())[0]
+            cur = await db.execute("SELECT COUNT(*) FROM events WHERE event='launch'")
+            launches = (await cur.fetchone())[0]
+        await message.answer(tr("ru", "stats").format(users=users, launches=launches))
+
+    @dp.message(F.text.in_({"🌐 Язык", "🌐 Language"}))
+    async def language_menu(message: Message):
+        kb = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="🇷🇺 Русский", callback_data="lang:ru"),
+            InlineKeyboardButton(text="🇬🇧 English", callback_data="lang:en")
+        ]])
+        await message.answer("Выберите язык / Choose language:", reply_markup=kb)
+
+    @dp.callback_query(F.data.startswith("lang:"))
+    async def language_set(callback: CallbackQuery):
+        lang = callback.data.split(":", 1)[1]
+        await save_user(callback.from_user.id, lang)
+        await set_language(callback.from_user.id, lang)
+        await callback.message.answer(tr(lang, "welcome"), reply_markup=main_keyboard(lang))
+        await callback.message.answer(tr(lang, "catalog"), reply_markup=games_inline(lang))
+        await callback.answer("Saved" if lang == "en" else "Сохранено")
+
+    @dp.message(F.text.in_({"❤️ Поддержать проект", "❤️ Support the project"}))
+    async def support(message: Message):
+        lang = await get_language(message.from_user.id)
+        text = tr(lang, "support_text")
+        if DONATE_URL:
+            label = DONATE_LABEL_EN if lang == "en" else DONATE_LABEL_RU
+            kb = InlineKeyboardMarkup(inline_keyboard=[[
+                InlineKeyboardButton(text=label, url=DONATE_URL)
+            ]])
+            await message.answer(text, reply_markup=kb)
+        else:
+            await message.answer(text + "\\n\\n" + tr(lang, "no_donate"))
+
+    @dp.message(F.text.in_({"🎮 Играть", "🎮 Play"}))
+    async def open_games(message: Message):
+        lang = await get_language(message.from_user.id)
+        await message.answer(tr(lang, "catalog"), reply_markup=games_inline(lang))
+
+
+async def publish_to_channel(text: str, reply_markup=None):
+    if not bot or not CHANNEL_ID:
+        log.info("Channel publishing skipped: BOT_TOKEN or CHANNEL_ID not configured")
+        return
+    try:
+        await bot.send_message(chat_id=CHANNEL_ID, text=text, reply_markup=reply_markup)
+    except Exception:
+        log.exception("Failed to publish to channel")
+
+
+def load_content():
+    with open(ROOT / "content" / "posts.json", encoding="utf-8") as f:
+        return json.load(f)
+
+
+async def post_game(lang="ru"):
+    data = load_content()[lang]["game_posts"]
+    item = data[poll_counters["game"] % len(data)]
+    poll_counters["game"] += 1
+    url = f"{PUBLIC_URL}/games?lang={lang}"
+    kb = InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="🎮 Играть" if lang == "ru" else "🎮 Play",
+                             web_app=WebAppInfo(url=url))
+    ]])
+    await publish_to_channel(f"🎮 {item['title']}\\n\\n{item['body']}", kb)
+
+
+async def post_riddle(lang="ru"):
+    items = load_content()[lang]["riddles"]
+    item = items[poll_counters["riddle"] % len(items)]
+    poll_counters["riddle"] += 1
+    if not bot or not CHANNEL_ID:
+        log.info("Riddle poll skipped: channel not configured")
+        return
+    try:
+        await bot.send_poll(
+            chat_id=CHANNEL_ID,
+            question=item["question"],
+            options=item["options"],
+            type="quiz",
+            correct_option_id=item["correct"],
+            is_anonymous=True
+        )
+    except Exception:
+        log.exception("Failed to publish quiz poll")
+
+
+async def post_poll(lang="ru"):
+    items = load_content()[lang]["polls"]
+    item = items[poll_counters["poll"] % len(items)]
+    poll_counters["poll"] += 1
+    if not bot or not CHANNEL_ID:
+        log.info("Poll skipped: channel not configured")
+        return
+    try:
+        await bot.send_poll(chat_id=CHANNEL_ID, question=item["question"],
+                            options=item["options"], is_anonymous=True)
+    except Exception:
+        log.exception("Failed to publish poll")
+
+
+async def weekly_post():
+    await publish_to_channel("🏆 Итоги недели: спасибо, что играете с нами! На следующей неделе — новые игры и задания.")
+
+
+def setup_scheduler():
+    # Schedule is intentionally conservative; edit times here after observing audience activity.
+    scheduler.add_job(post_game, CronTrigger(hour=10, minute=0), id="daily_game", args=["ru"], replace_existing=True)
+    scheduler.add_job(post_riddle, CronTrigger(hour=16, minute=0), id="daily_riddle", args=["ru"], replace_existing=True)
+    scheduler.add_job(post_poll, CronTrigger(day_of_week="tue,thu", hour=19, minute=0), id="twice_weekly_poll", args=["ru"], replace_existing=True)
+    scheduler.add_job(weekly_post, CronTrigger(day_of_week="sun", hour=18, minute=0), id="weekly_roundup", replace_existing=True)
+    scheduler.start()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    await init_db()
+    setup_scheduler()
+    polling_task = None
+    if bot and dp:
+        polling_task = asyncio.create_task(dp.start_polling(bot))
+    else:
+        log.warning("BOT_TOKEN is not configured. Web Mini App will still be served.")
+    yield
+    scheduler.shutdown(wait=False)
+    if polling_task:
+        await dp.stop_polling()
+        await polling_task
+    if bot:
+        await bot.session.close()
+
+
+app = FastAPI(title="Telegram GameHub", lifespan=lifespan)
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
+app.mount("/games", StaticFiles(directory=STATIC / "games", html=True), name="games")
+
+
+@app.get("/")
+async def home():
+    return FileResponse(STATIC / "index.html")
+
+
+@app.get("/health")
+async def health():
+    return {"status": "ok"}
+
+
+@app.post("/api/event")
+async def record_event(request: Request):
+    try:
+        payload = await request.json()
+    except Exception:
+        return JSONResponse({"ok": False}, status_code=400)
+    event = str(payload.get("event", "launch"))[:40]
+    game_id = str(payload.get("game_id", ""))[:40]
+    lang = "en" if payload.get("lang") == "en" else "ru"
+    user_id = payload.get("user_id")
+    try:
+        user_id = int(user_id) if user_id is not None else None
+    except (ValueError, TypeError):
+        user_id = None
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("INSERT INTO events(user_id,event,game_id,language,created_at) VALUES(?,?,?,?,?)",
+                         (user_id, event, game_id, lang, datetime.now().isoformat(timespec="seconds")))
+        await db.commit()
+    return {"ok": True}
+
+
+@app.get("/api/config")
+async def config():
+    return {"donate_enabled": bool(DONATE_URL), "donate_url": DONATE_URL, "bot_username": BOT_USERNAME}
