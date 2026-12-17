@@ -15,7 +15,7 @@ from aiogram import Bot, Dispatcher, F
 from aiogram.filters import CommandStart, Command
 from aiogram.types import (
     Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton,
-    WebAppInfo, ReplyKeyboardMarkup, KeyboardButton
+    WebAppInfo, ReplyKeyboardMarkup, KeyboardButton, Update
 )
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request
@@ -38,6 +38,7 @@ PUBLIC_URL = os.getenv("PUBLIC_URL", "").strip().rstrip("/")
 CHANNEL_ID = os.getenv("CHANNEL_ID", "").strip()
 TIMEZONE = os.getenv("TIMEZONE", "Asia/Yekaterinburg")
 DONATE_URL = os.getenv("DONATE_URL", "").strip()
+CRON_SECRET = os.getenv("CRON_SECRET", "").strip()
 DONATE_LABEL_RU = os.getenv("DONATE_LABEL_RU", "Поддержать проект")
 DONATE_LABEL_EN = os.getenv("DONATE_LABEL_EN", "Support the project")
 ADMIN_IDS = {int(x.strip()) for x in os.getenv("ADMIN_IDS", "").split(",") if x.strip().isdigit()}
@@ -270,18 +271,28 @@ def setup_scheduler():
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await init_db()
-    setup_scheduler()
-    polling_task = None
+
     if bot and dp:
-        polling_task = asyncio.create_task(dp.start_polling(bot))
+        if not PUBLIC_URL or not WEBHOOK_SECRET:
+            raise RuntimeError("PUBLIC_URL and WEBHOOK_SECRET must be configured")
+
+        await bot.set_webhook(
+            url=f"{PUBLIC_URL}/webhook/{WEBHOOK_SECRET}",
+            secret_token=WEBHOOK_SECRET,
+            drop_pending_updates=True
+        )
+        setup_scheduler()
+        log.info("Telegram webhook configured")
     else:
-        log.warning("BOT_TOKEN is not configured. Web Mini App will still be served.")
+        log.warning("BOT_TOKEN is not configured.")
+
     yield
-    scheduler.shutdown(wait=False)
-    if polling_task:
-        await dp.stop_polling()
-        await polling_task
+
+    if scheduler.running:
+        scheduler.shutdown(wait=False)
+
     if bot:
+        await bot.delete_webhook()
         await bot.session.close()
 
 
@@ -295,8 +306,30 @@ async def home():
     return FileResponse(STATIC / "index.html")
 
 
+@app.post("/webhook/{secret}")
+async def telegram_webhook(secret: str, request: Request):
+    if secret != WEBHOOK_SECRET:
+        return JSONResponse(status_code=403, content={"ok": False})
+
+    telegram_secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token")
+    if telegram_secret != WEBHOOK_SECRET:
+        return JSONResponse(status_code=403, content={"ok": False})
+
+    if not bot or not dp:
+        return JSONResponse(status_code=503, content={"ok": False})
+
+    try:
+        data = await request.json()
+        update = Update.model_validate(data, context={"bot": bot})
+        await dp.feed_update(bot, update)
+        return {"ok": True}
+    except Exception:
+        log.exception("Webhook processing error")
+        return JSONResponse(status_code=500, content={"ok": False})
+        
 @app.get("/health")
 async def health():
+    
     return {"status": "ok"}
 
 
@@ -323,4 +356,37 @@ async def record_event(request: Request):
 
 @app.get("/api/config")
 async def config():
-    return {"donate_enabled": bool(DONATE_URL), "donate_url": DONATE_URL, "bot_username": BOT_USERNAME}
+    return {
+        "donate_enabled": bool(DONATE_URL),
+        "donate_url": DONATE_URL,
+        "bot_username": BOT_USERNAME
+    }
+
+
+@app.post("/cron/{job}/{secret}")
+async def run_scheduled_job(job: str, secret: str):
+    if not CRON_SECRET or secret != CRON_SECRET:
+        return JSONResponse({"ok": False}, status_code=403)
+
+    if not bot or not CHANNEL_ID:
+        return JSONResponse(
+            {"ok": False, "error": "Bot or channel not configured"},
+            status_code=503
+        )
+
+    jobs = {
+        "game": lambda: post_game("ru"),
+        "riddle": lambda: post_riddle("ru"),
+        "poll": lambda: post_poll("ru"),
+        "weekly": weekly_post,
+    }
+
+    if job not in jobs:
+        return JSONResponse({"ok": False, "error": "Unknown job"}, status_code=404)
+
+    try:
+        await jobs[job]()
+        return {"ok": True, "job": job}
+    except Exception:
+        log.exception("Scheduled job failed: %s", job)
+        return JSONResponse({"ok": False}, status_code=500)
