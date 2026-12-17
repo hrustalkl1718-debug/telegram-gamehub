@@ -281,25 +281,16 @@ async def lifespan(app: FastAPI):
             secret_token=WEBHOOK_SECRET,
             drop_pending_updates=True
         )
-        setup_scheduler()
         log.info("Telegram webhook configured")
     else:
         log.warning("BOT_TOKEN is not configured.")
 
     yield
 
-    if scheduler.running:
-        scheduler.shutdown(wait=False)
-
     if bot:
         await bot.session.close()
 
-app = FastAPI(title="Telegram GameHub", lifespan=lifespan)
-app.mount("/static", StaticFiles(directory=STATIC), name="static")
-app.mount("/games", StaticFiles(directory=STATIC / "games", html=True), name="games")
 
-
-@app.get("/")
 async def home():
     return FileResponse(STATIC / "index.html")
 
