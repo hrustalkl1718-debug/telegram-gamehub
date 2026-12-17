@@ -39,6 +39,7 @@ CHANNEL_ID = os.getenv("CHANNEL_ID", "").strip()
 TIMEZONE = os.getenv("TIMEZONE", "Asia/Yekaterinburg")
 DONATE_URL = os.getenv("DONATE_URL", "").strip()
 CRON_SECRET = os.getenv("CRON_SECRET", "").strip()
+WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET", "").strip()
 DONATE_LABEL_RU = os.getenv("DONATE_LABEL_RU", "Поддержать проект")
 DONATE_LABEL_EN = os.getenv("DONATE_LABEL_EN", "Support the project")
 ADMIN_IDS = {int(x.strip()) for x in os.getenv("ADMIN_IDS", "").split(",") if x.strip().isdigit()}
