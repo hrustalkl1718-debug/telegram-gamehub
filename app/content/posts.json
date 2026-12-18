@@ -3,15 +3,18 @@
     "game_posts": [
       {
         "title": "Игра дня: Реакция",
-        "body": "Проверь скорость реакции. Нажми на цель как можно быстрее и попробуй улучшить результат!"
+        "body": "Проверь скорость реакции. Нажми на цель как можно быстрее и попробуй улучшить результат!",
+        "game_id": "reaction"
       },
       {
         "title": "Игра дня: Угадай число",
-        "body": "Сможешь найти загаданное число за минимальное количество попыток?"
+        "body": "Сможешь найти загаданное число за минимальное количество попыток?",
+        "game_id": "guess"
       },
       {
         "title": "Игра дня: Память",
-        "body": "Запоминай расположение карточек и находи пары. Сколько ходов тебе понадобится?"
+        "body": "Запоминай расположение карточек и находи пары. Сколько ходов тебе понадобится?",
+        "game_id": "memory"
       }
     ],
     "riddles": [
@@ -68,15 +71,18 @@
     "game_posts": [
       {
         "title": "Game of the day: Reaction",
-        "body": "Test your reflexes. Tap the target as quickly as you can and try to beat your score!"
+        "body": "Test your reflexes. Tap the target as quickly as you can and try to beat your score!",
+        "game_id": "reaction"
       },
       {
         "title": "Game of the day: Guess the number",
-        "body": "Can you find the hidden number in as few attempts as possible?"
+        "body": "Can you find the hidden number in as few attempts as possible?",
+        "game_id": "guess"
       },
       {
         "title": "Game of the day: Memory",
-        "body": "Remember the card positions and find matching pairs. How many moves will you need?"
+        "body": "Remember the card positions and find matching pairs. How many moves will you need?",
+        "game_id": "memory"
       }
     ],
     "riddles": [
