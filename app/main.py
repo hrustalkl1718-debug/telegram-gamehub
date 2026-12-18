@@ -488,7 +488,10 @@ async def post_game(lang="ru"):
                             if lang == "ru"
                             else "🎮 Play"
                         ),
-                        url=f"https://t.me/{BOT_USERNAME}",
+                        url=(
+    f"{PUBLIC_URL}/games/game.html"
+    f"?id={item['game_id']}&lang={lang}"
+),
                     )
                 ]
             ]
